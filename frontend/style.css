@@ -253,7 +253,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .shop-header:hover { background: var(--surface-2); }
 .shop-toggle-container { display: flex; align-items: center; gap: 10px; }
 .shop-header i.toggle-icon {
-    font-size: 0.6rem;
+    font-size: 0.6875rem;
     color: var(--text-muted);
     transition: transform var(--dur) var(--ease-out), color var(--dur-fast);
 }
@@ -292,7 +292,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 }
 .parent-row:hover { background: var(--surface-2); color: var(--text-primary); }
 .parent-toggle {
-    font-size: 0.5rem;
+    font-size: 0.6875rem;
     width: 12px;
     color: var(--text-muted);
 }
@@ -347,7 +347,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .shop-cat-item.pinned { background: color-mix(in oklab, var(--gold) 6%, transparent); }
 
 .new-tag-tiny {
-    font-size: 0.625rem;
+    font-size: 0.6875rem;
     font-weight: 800;
     background: var(--gold);
     color: #000;
@@ -387,7 +387,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .brand-subbadge {
     background: var(--steam-card);
     color: var(--steam-blue);
-    font-size: 0.625rem;
+    font-size: 0.6875rem;
     font-weight: 800;
     padding: 3px 8px;
     border-radius: var(--r-xs);
@@ -509,7 +509,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .badge-mini {
     background: var(--steam-gold);
     color: #000;
-    font-size: 0.625rem;
+    font-size: 0.6875rem;
     font-weight: 800;
     min-width: 18px;
     padding: 1px 5px;
@@ -602,7 +602,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 
 .store-badge {
     position: absolute; top: 8px; left: 8px; padding: 2px 6px;
-    border-radius: var(--r-xs); font-size: 0.5625rem; font-weight: 800; letter-spacing: 0.04em;
+    border-radius: var(--r-xs); font-size: 0.6875rem; font-weight: 800; letter-spacing: 0.04em;
     text-transform: uppercase; background: var(--store-color); color: #000; z-index: 10;
 }
 
@@ -677,7 +677,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 }
 .price-main::after { content: ''; }
 .unit-label {
-    font-size: 0.625rem;
+    font-size: 0.6875rem;
     color: var(--text-muted);
     font-weight: 500;
     font-family: var(--font-stack);
@@ -695,7 +695,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
     min-width: 0;
 }
 .cat-tag {
-    font-size: 0.625rem;
+    font-size: 0.6875rem;
     color: var(--text-muted);
     text-transform: uppercase;
     letter-spacing: 0.04em;
@@ -856,7 +856,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .steam-store-tag {
     background: #007aff;
     color: #fff;
-    font-size: 0.625rem;
+    font-size: 0.6875rem;
     font-weight: 800;
     padding: 2px 8px;
     border-radius: var(--r-xs);
@@ -867,7 +867,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
     background: var(--steam-green);
     color: #000;
     font-weight: 800;
-    font-size: 0.625rem;
+    font-size: 0.6875rem;
     padding: 2px 8px;
     border-radius: var(--r-xs);
 }
@@ -1190,7 +1190,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
         left: 50%;
         transform: translateX(-50%);
         color: rgba(255,255,255,0.3);
-        font-size: 0.65rem;
+        font-size: 0.6875rem;
         z-index: 10002;
         pointer-events: none;
     }
