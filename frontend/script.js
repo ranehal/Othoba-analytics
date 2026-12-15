@@ -1090,3 +1090,20 @@ function openCartModal() {
     container.innerHTML = html + '</div>';
 }
 
+
+// --- Motion hook (presentation only) -----------------------------------------
+// Adds .is-arriving to #sh-grid for one render when the first visible cards
+// change (filter, sort, search), so CSS can animate their arrival. Re-renders
+// that keep the same cards (favourite, compare, load more) stay still.
+(function () {
+    var grid = document.getElementById('sh-grid');
+    if (!grid || typeof MutationObserver === 'undefined') return;
+    var lastKey = '';
+    new MutationObserver(function () {
+        var names = grid.querySelectorAll(':scope > .p-item-sh .product-name');
+        var key = '';
+        for (var i = 0; i < names.length && i < 12; i++) key += names[i].textContent + '|';
+        grid.classList.toggle('is-arriving', key !== '' && key !== lastKey);
+        lastKey = key;
+    }).observe(grid, { childList: true });
+})();
