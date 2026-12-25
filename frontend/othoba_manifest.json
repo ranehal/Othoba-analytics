@@ -1,10 +1,13 @@
 {
-  "total_items": 154354,
+  "total_items": 243690,
   "parts": [
     "othoba_products_part1.json",
     "othoba_products_part2.json",
     "othoba_products_part3.json",
-    "othoba_products_part4.json"
+    "othoba_products_part4.json",
+    "othoba_products_part5.json",
+    "othoba_products_part6.json",
+    "othoba_products_part7.json"
   ],
-  "generated_at": "2026-12-24"
+  "generated_at": "2026-12-25"
 }
