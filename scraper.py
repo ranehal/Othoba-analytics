@@ -72,6 +72,26 @@ def ingest_app_products(started):
     print(f"[Othoba-analytics] App ingest: {len(seen)} products seen, {len(products)} new, {len(points)} price/stock changes")
     return seen
 
+def compact_history(db_path):
+    """Drop price rows that only repeat the previous one. Keeps each product's first and last row and every change.
+
+    GitHub rejects files over 100 MB; on 2026-12-25 the DB reached 91 MB and dropped out of the repo.
+    """
+    conn = sqlite3.connect(db_path)
+    before = conn.total_changes
+    conn.execute("""DELETE FROM price_history WHERE id IN (
+        SELECT id FROM (SELECT id, price_amount a, is_out_of_stock o, LAG(id) OVER w prev_id, LEAD(id) OVER w next_id,
+                               LAG(price_amount) OVER w pa, LAG(is_out_of_stock) OVER w po
+                        FROM price_history WINDOW w AS (PARTITION BY product_id ORDER BY timestamp, id))
+        WHERE prev_id IS NOT NULL AND next_id IS NOT NULL AND a IS pa AND o IS po)""")
+    removed = conn.total_changes - before
+    conn.commit()
+    if removed:
+        conn.execute("VACUUM")
+    conn.close()
+    print(f"[Othoba-analytics] Compacted price_history: {removed} repeated rows removed, "
+          f"{os.path.getsize(db_path) / 1048576:.1f} MB")
+
 def export_frontend_chunks(seen_today=()):
     print("\n[Othoba-analytics] Exporting database & app data to frontend chunked datasets...")
     db_path = os.path.join(DIR_PATH, "othoba_tracker.db")
@@ -221,7 +241,9 @@ def main():
     t_web.join()
     t_app.join()
 
-    total_prods = export_frontend_chunks(ingest_app_products(started))
+    seen = ingest_app_products(started)
+    compact_history(os.path.join(DIR_PATH, "othoba_tracker.db"))
+    total_prods = export_frontend_chunks(seen)
 
     log_file = os.path.join(DIR_PATH, "last_run_log.txt")
     with open(log_file, "w", encoding="utf-8") as lf:
