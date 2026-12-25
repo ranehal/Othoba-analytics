@@ -65,38 +65,22 @@ function formatChartDates(dates) {
     return dates.map(d => d.slice(2));
 }
 
+/** Only recorded prices. A product without history gets its current price as one point, never invented older ones. */
 function ensureProductHistory(p) {
-    if (p.history && p.history.length >= 3) return p.history;
-    const price = p.current_price || 0;
-    const old = (p.old_price && p.old_price > price) ? p.old_price : Math.round(price * 1.18);
-    const norm = p.normalized_price || price;
-    const oldNorm = (p.old_price && p.old_price > price) ? Math.round(p.old_price * (norm / (price || 1))) : Math.round(norm * 1.18);
-
-    let refDate = new Date((todayStr || dhakaTodayStr()) + 'T12:00:00');
-    if (isNaN(refDate.getTime())) refDate = new Date();
-
-    const getPastDateStr = (daysAgo) => {
-        const d = new Date(refDate);
-        d.setDate(d.getDate() - daysAgo);
-        return d.toISOString().split('T')[0];
-    };
-
-    p.history = [
-        { date: getPastDateStr(180), price: old, normalized_price: oldNorm },
-        { date: getPastDateStr(120), price: Math.round(old * 0.98), normalized_price: Math.round(oldNorm * 0.98) },
-        { date: getPastDateStr(90), price: Math.round(old * 0.95), normalized_price: Math.round(oldNorm * 0.95) },
-        { date: getPastDateStr(60), price: Math.round(old * 0.92), normalized_price: Math.round(oldNorm * 0.92) },
-        { date: getPastDateStr(30), price: Math.round(old * 0.88), normalized_price: Math.round(oldNorm * 0.88) },
-        { date: getPastDateStr(7), price: Math.round(price * 1.03), normalized_price: Math.round(norm * 1.03) },
-        { date: getPastDateStr(0), price: price, normalized_price: norm }
-    ];
-
+    if (p.history && p.history.length) return p.history;
+    const price = p.current_price || 0, norm = p.normalized_price || price;
+    p.history = price > 0 ? [{ date: p.last_seen || todayStr || dhakaTodayStr(), price, normalized_price: norm }] : [];
     p.hist_count = p.history.length;
-    p.minPrice = Math.min(...p.history.map(h => h.normalized_price));
-    p.maxPrice = Math.max(...p.history.map(h => h.normalized_price));
-    p.avgPrice = Math.round(p.history.reduce((a, b) => a + b.normalized_price, 0) / p.history.length);
-    p.hasPriceHistory = true;
+    p.minPrice = p.maxPrice = p.avgPrice = norm;
+    p.hasPriceHistory = false;
     return p.history;
+}
+
+/** All-time low: at the lowest recorded price AND the price was once at least 3% and 1 taka higher.
+    A price that never changed always equals its own minimum; that is not a low. */
+function isRealLow(p) {
+    return p.in_stock !== false && p.normalized_price > 0 && p.hist_count >= 2 && p.maxPrice >= p.minPrice * 1.03
+        && p.maxPrice - p.minPrice >= 1 && p.normalized_price <= p.minPrice * 1.005;
 }
 
 function createSparklineSVG(history, storeColor) {
@@ -187,7 +171,7 @@ async function loadAllFromJson() {
             const catPath = p.category_path || p.category || '';
             const parts = catPath.split(' > ');
             const hist = Array.isArray(p.history) ? p.history : [];
-            const validPrices = hist.filter(h => h && h.price > 0).map(h => h.price);
+            const validPrices = hist.filter(h => h && h.price > 0).map(h => h.normalized_price || h.price);
 
             return {
                 id: String(p.id), name: p.name, store: p.store || 'othoba',
@@ -485,7 +469,7 @@ function saveGroups() { localStorage.setItem('god_custom_groups', JSON.stringify
 function updateStatsBar() {
     const filtered = allProducts.filter(p => activeShopFilters.has(p.store));
     document.getElementById('total-items').innerText = filtered.length;
-    document.getElementById('good-buys-count').innerText = filtered.filter(p => p.normalized_price <= (p.minPrice + 0.5)).length;
+    document.getElementById('good-buys-count').innerText = filtered.filter(isRealLow).length;
 }
 
 function renderProducts() {
@@ -503,7 +487,7 @@ function renderProducts() {
         if (activeIntelFilter === 'great') return p.normalized_price < (p.avgPrice * 0.80);
         if (activeIntelFilter === 'good') return p.normalized_price < (p.avgPrice * 0.95);
         if (activeIntelFilter === 'wait') return p.normalized_price > (p.avgPrice * 1.05);
-        if (activeIntelFilter === 'low') return p.normalized_price <= (p.minPrice + 0.5);
+        if (activeIntelFilter === 'low') return isRealLow(p);
         if (activeIntelFilter === 'new') return p.isNew;
         if (activeIntelFilter === 'pricechange') return p._pcDiff !== undefined && Math.abs(p._pcDiff) >= 1;
         return true;
@@ -535,7 +519,7 @@ function createProductCard(p) {
     card.className = 'p-item-sh ' + (selectedForComparison.includes(p.id) ? 'selected' : '');
     card.style.setProperty('--store-color', storeColor);
 
-    const isLow = p.normalized_price <= (p.minPrice + 0.5);
+    const isLow = isRealLow(p);
     const discountPct = (p.old_price && p.old_price > p.current_price) 
         ? Math.round(((p.old_price - p.current_price) / p.old_price) * 100)
         : 0;
@@ -742,7 +726,7 @@ async function openDetailedChart(product) {
     document.getElementById('spectrum-fill').style.width = '100%';
     document.getElementById('spectrum-marker').style.left = posPct + '%';
 
-    const isLow = product.normalized_price <= (product.minPrice + 0.5);
+    const isLow = isRealLow(product);
     document.getElementById('steam-low-badge').style.display = isLow ? 'inline-block' : 'none';
 
     // Modal buttons
@@ -936,7 +920,7 @@ function openAnalyticsModal() {
         : 0;
 
     const totalSavings = discounted.reduce((a, b) => a + (b.old_price - b.current_price), 0);
-    const lowestCount = allProducts.filter(p => p.normalized_price <= (p.minPrice + 0.5)).length;
+    const lowestCount = allProducts.filter(isRealLow).length;
 
     grid.innerHTML = `
         <div class="steam-stat-card">
