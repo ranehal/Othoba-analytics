@@ -70,7 +70,13 @@ def scrape_category(cat_id, cat_name, parent_name, seen_ids, lock):
                 "SpecificationOptionIds":[0],"TotalItems":0,"TotalPages":0,"VendorIds":[0],
                 "view_mode":"exercitation sint"}
         try:
-            data = req(f'/Catalog/GetCategoryProducts/{cat_id}', body)
+            for attempt in range(3):
+                try:
+                    data = req(f'/Catalog/GetCategoryProducts/{cat_id}', body)
+                    break
+                except Exception as e:
+                    if attempt == 2: raise
+                    time.sleep(2 * (attempt + 1))
             cm = data.get('catalog_products_model') or data
             pf = cm.get('paging_filtering_model') or cm
             total_pages = min(pf.get('total_pages', 1) or 1, MAX_PAGES)
@@ -90,6 +96,7 @@ def scrape_category(cat_id, cat_name, parent_name, seen_ids, lock):
                     'category_path': cat_path,
                     'unit': p.get('sku',''), 'unit_type': ut,
                     'current_price': price,
+                    'in_stock': price > 0 and not p.get('sold_out'),
                     'normalized_price': np_,
                     'image': img.get('image_url',''), 'url': '',
                     'first_seen': datetime.now().strftime('%Y-%m-%d'),
@@ -100,6 +107,7 @@ def scrape_category(cat_id, cat_name, parent_name, seen_ids, lock):
                 })
             page += 1
         except Exception as e:
+            print(f'  [ERROR] {cat_path} page {page}/{total_pages}: {type(e).__name__}: {e}')
             break
     if products:
         print(f'  [OK] {cat_path:45s} {len(products):4d} products')
@@ -142,10 +150,14 @@ def main():
 
     print(f'\n       Total unique: {len(all_products)} products\n')
 
+    if not all_products:
+        print('[FAIL] 0 products scraped; keeping the previous files')
+        sys.exit(1)
+
     print('[3/3] Saving...')
     fpath = os.path.join(OUT_DIR, 'othoba_products.json')
     with open(fpath, 'w', encoding='utf-8') as f:
-        json.dump(all_products, f, indent=2, ensure_ascii=False)
+        json.dump(all_products, f, separators=(',', ':'), ensure_ascii=False)
     print(f'       -> {fpath} ({len(all_products)} products)')
 
     dpath = os.path.join(OUT_DIR, 'othoba_data.js')

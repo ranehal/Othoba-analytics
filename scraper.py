@@ -34,7 +34,45 @@ def _run_script_live(script_path, cwd):
     except Exception as e:
         print(f"[Orchestrator] Error running {os.path.basename(script_path)}: {e}")
 
-def export_frontend_chunks():
+def ingest_app_products(started):
+    """Store the app scraper's prices in price_history. Returns the ids seen in this run.
+
+    The app results used to be written to frontend/othoba_products.json and never reach the database,
+    so when the website scraper got blocked the price history stopped (2026-08-31).
+    Only changes are stored: a row per product per day would push the DB past GitHub's 100 MB limit.
+    """
+    path = os.path.join(FRONTEND_DIR, "othoba_products.json")
+    if not os.path.exists(path) or os.path.getmtime(path) < started:
+        print("[Othoba-analytics] ERROR: app scraper produced no fresh file; nothing to ingest")
+        return set()
+    with open(path, encoding="utf-8") as f:
+        items = json.load(f)
+    conn = sqlite3.connect(os.path.join(DIR_PATH, "othoba_tracker.db"))
+    known = {str(r[0]) for r in conn.execute("SELECT id FROM products")}
+    last = {str(p): (price, bool(oos)) for p, price, oos in conn.execute(
+        "SELECT product_id, price_amount, is_out_of_stock FROM price_history ORDER BY timestamp, id")}
+    now = datetime.now(DHAKA_TZ).strftime("%Y-%m-%d %H:%M:%S.000000")
+    products, points, seen = [], [], set()
+    for it in items:
+        pid = str(it["id"]).replace("ot_", "")
+        price, oos = float(it.get("current_price") or 0), not it.get("in_stock", True)
+        if pid in seen or price <= 0:
+            continue
+        seen.add(pid)
+        if pid not in known:
+            products.append((pid, it["name"], it.get("unit") or "", "", it.get("category") or "General",
+                             it.get("image") or "", it.get("unit_type") or "piece", None))
+        if last.get(pid) != (price, oos):
+            points.append((pid, now, price, oos))
+    conn.executemany("INSERT INTO products (id, name, sku, vendor_name, category_name, image_url, "
+                     "extracted_unit_type, extracted_unit_value) VALUES (?,?,?,?,?,?,?,?)", products)
+    conn.executemany("INSERT INTO price_history (product_id, timestamp, price_amount, is_out_of_stock) VALUES (?,?,?,?)", points)
+    conn.commit()
+    conn.close()
+    print(f"[Othoba-analytics] App ingest: {len(seen)} products seen, {len(products)} new, {len(points)} price/stock changes")
+    return seen
+
+def export_frontend_chunks(seen_today=()):
     print("\n[Othoba-analytics] Exporting database & app data to frontend chunked datasets...")
     db_path = os.path.join(DIR_PATH, "othoba_tracker.db")
     if not os.path.exists(db_path):
@@ -107,7 +145,7 @@ def export_frontend_chunks():
         valid_prices = [h['price'] for h in sorted_h if h['price'] > 0]
         
         first_seen = sorted_h[0]['date'] if sorted_h else today_dhaka
-        last_seen = sorted_h[-1]['date'] if sorted_h else today_dhaka
+        last_seen = today_dhaka if clean_id in seen_today or not sorted_h else sorted_h[-1]['date']
         
         all_merged.append({
             'id': f'ot_{clean_id}',
@@ -173,6 +211,7 @@ def main():
     web_script = os.path.join(DIR_PATH, "scraper_web.py")
     app_script = os.path.join(DIR_PATH, "scraper_app.py")
 
+    started = datetime.now().timestamp() - 1
     t_web = threading.Thread(target=_run_script_live, args=(web_script, DIR_PATH), daemon=True)
     t_app = threading.Thread(target=_run_script_live, args=(app_script, DIR_PATH), daemon=True)
 
@@ -182,7 +221,7 @@ def main():
     t_web.join()
     t_app.join()
 
-    total_prods = export_frontend_chunks()
+    total_prods = export_frontend_chunks(ingest_app_products(started))
 
     log_file = os.path.join(DIR_PATH, "last_run_log.txt")
     with open(log_file, "w", encoding="utf-8") as lf:
