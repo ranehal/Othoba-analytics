@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Othoba // SteamDB-Style Price Analytics & Monitor</title>
+    <title>Othoba Analytics: every price, every day</title>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -12,6 +12,8 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600;700&family=Outfit:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="style.css?v=20261215">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+<link data-skin rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Mukta:wght@400;500;600;700&display=swap">
+<link data-skin rel="stylesheet" href="skin.css?v=202612280857">
 </head>
 <body class="pitch-black">
     <script>window.GOD_ASSET_VERSION = '20260814';</script>
@@ -109,8 +111,8 @@
                     <span class="stat-value" id="total-items">0</span>
                 </div>
                 <div class="stat-item">
-                    <span class="stat-label">SteamDB Price Index</span>
-                    <span class="stat-value" style="color:var(--steam-green)"><i class="fas fa-check-circle"></i> ACTIVE</span>
+                    <span class="stat-label">In stock now</span>
+                    <span class="stat-value" id="in-stock-count">0</span>
                 </div>
                 <div class="stat-item clickable" id="stat-good-buys-btn">
                     <span class="stat-label">All-Time Lows & Best Values</span>
@@ -300,7 +302,7 @@
     </div>
 
     <script src="othoba_manifest.js?v=20260814"></script>
-    <script src="script.js?v=20261225b"></script>
+    <script src="script.js?v=202612282"></script>
 <script src="god-kit.js?v=202612251958" data-store="othoba" defer></script>
 </body>
 </html>

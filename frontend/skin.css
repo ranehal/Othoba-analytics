@@ -1,0 +1,18 @@
+/* Othoba: jamdani. Indigo cloth, thread-white motifs woven in at the edges, one madder red. */
+:root,body.pitch-black{--bg-color:#161a4a;--card-bg:#1f2460;--text-primary:#f7f3e8;--text-secondary:#d3d3ea;--text-muted:#b3b5dc;--accent-color:#ffb3a1;--accent-secondary:#ffd9a0;--border-color:#ffffff24;--gold:#ffd27a;--danger:#ff8f7d;--steam-bg:#161a4a;--steam-card:#1f2460;--steam-blue:#f7f3e8;--steam-dark-blue:#11143c;--steam-green:#a9e6b4;--steam-gold:#ffd27a;--steam-red:#ff8f7d;--steam-border:#ffffff2e;--font-stack:"Mukta",system-ui,sans-serif;--font-outfit:"Mukta",sans-serif;--surface-0:#161a4a;--surface-1:#1b1f55;--surface-2:#1f2460;--surface-3:#2a3078;--surface-4:#363d90;--line:#ffffff24;--line-strong:#ffffff47;--fill-subtle:#ffffff0d;--fill-hover:#ffffff1c;--blue-soft:#ffffff1f;--blue-line:#ffffff66;--violet-soft:#ffffff14;--shadow-sm:none;--shadow-md:none;--r-sm:2px;--r-md:2px;--r-lg:3px;background:#161a4a}
+.brand-title{font-family:"Young Serif",serif;font-weight:400;font-size:1.7rem;letter-spacing:-.01em}.brand-title i,.brand-subbadge{display:none}
+.product-name{font-family:"Mukta",sans-serif;font-weight:600}
+/* the woven border: one 24px motif, repeated like weft */
+.dashboard-header::after{content:"";display:block;flex-basis:100%;width:100%;height:18px;margin-top:10px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='18' fill='%23f7f3e8'%3E%3Cpath d='M18 1l4 4-4 4-4-4zM18 9l4 4-4 4-4-4zM9 5l4 4-4 4-4-4zM27 5l4 4-4 4-4-4zM0 7l2 2-2 2zM36 7l-2 2 2 2z'/%3E%3C/svg%3E") repeat-x;opacity:.9}
+.sidebar{background:#11143c;border-right:0}
+.p-item-sh{background:#1f2460;border:0;border-radius:2px;box-shadow:none;overflow:hidden}
+.p-item-sh::after{content:"";position:absolute;left:0;right:0;bottom:0;height:8px;pointer-events:none;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='8' fill='%23ffb3a1'%3E%3Cpath d='M8 0l4 4-4 4-4-4zM0 2l2 2-2 2zM16 2l-2 2 2 2z'/%3E%3C/svg%3E") repeat-x}
+.p-item-sh{position:relative;padding-bottom:12px}.p-img-box{background:#fff;border-radius:0}
+.price-main{font-family:"Young Serif",serif;font-size:1.4rem;color:#ffd9a0!important}
+@media(hover:hover){.p-item-sh:hover{background:#2a3078;transform:none}}
+.intel-btn.active,.btn-icon.active{background:#f7f3e8!important;color:#161a4a!important;border-color:#f7f3e8!important}
+.intel-btn.active *{color:#161a4a!important}
+god-kit{--ink:#161a4a;--ink2:#1f2460;--ink3:#2a3078;--paper:#f7f3e8;--paper2:#d3d3ea;--paper3:#b3b5dc;--rule:#454b95;--taka:#ffd9a0;--chili:#ff9d8c;--haldi:#ffd27a}
+.oos-label{font-family:"Mukta",sans-serif;font-size:.95rem;font-weight:600;color:#ffb3a1}
+#chart-store-tag,#external-othoba-btn{background:#0b5fc4!important;color:#fff!important}.legend-item *{color:#c4c6ea!important}
+@media(max-width:700px){.steam-telemetry-bar{display:grid!important;grid-template-columns:1fr 1fr!important;gap:8px}.steam-stat-card{min-width:0!important}.steam-stat-card:first-child{grid-column:1/-1}}

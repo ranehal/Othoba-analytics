@@ -85,7 +85,8 @@ function isRealLow(p) {
 
 function createSparklineSVG(history, storeColor) {
     if (!history || history.length < 2) return '';
-    const values = history.map(h => h.normalized_price);
+    const values = history.map(h => h.normalized_price).filter(v => v > 0);
+    if (values.length < 2) return '';
     const min = Math.min(...values);
     const max = Math.max(...values);
     const range = (max - min) || 1;
@@ -110,10 +111,10 @@ function createSparklineSVG(history, storeColor) {
 
 document.addEventListener('DOMContentLoaded', async () => {
     try {
-        document.title = "Othoba // SteamDB Price Monitor";
+        document.title = "Othoba Analytics: every price, every day";
         showLoading(true, 'Loading Othoba catalog telemetry...');
 
-        const jsonOk = await loadAllFromJson();
+        const jsonOk = await loadAllFromJson(addProducts);
         if (!jsonOk) throw new Error('Failed to load othoba_products.json');
 
         processData();
@@ -133,47 +134,18 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 });
 
-async function loadAllFromJson() {
-    try {
-        let rawItems = [];
-        // 1. Try loading manifest for chunked datasets
-        const mResp = await fetch('othoba_manifest.json').catch(() => null);
-        if (mResp && mResp.ok) {
-            const manifest = await mResp.json();
-            const partPromises = manifest.parts.map(p =>
-                fetch(p).then(r => r.ok ? r.json() : []).catch(() => [])
-            );
-            const loadedParts = await Promise.all(partPromises);
-            rawItems = loadedParts.flat();
-        } else {
-            // 2. Fallback to single file or known chunk files
-            const singleResp = await fetch('othoba_products.json').catch(() => null);
-            if (singleResp && singleResp.ok) {
-                rawItems = await singleResp.json();
-            } else {
-                const partPromises = [1, 2, 3, 4].map(idx =>
-                    fetch(`othoba_products_part${idx}.json`).then(r => r.ok ? r.json() : []).catch(() => [])
-                );
-                const loadedParts = await Promise.all(partPromises);
-                rawItems = loadedParts.flat();
-            }
-        }
+/** The scrapers store -1 as the price of an item that is out of stock. */
+const priced = p => p.current_price > 0;
+const NO_PHOTO = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><rect width="200" height="200" fill="#f7f3e8"/><g fill="#161a4a" opacity=".22"><path d="M100 40l24 24-24 24-24-24zM100 112l24 24-24 24-24-24zM64 76l24 24-24 24-24-24zM136 76l24 24-24 24-24-24z"/></g></svg>');
 
-        if (!rawItems.length && window.othoba_data) {
-            rawItems = window.othoba_data;
-        }
-
-        if (!rawItems.length) return false;
-
-        allProducts = rawItems.map(p => {
-            const price = p.current_price || p.price || 0;
+function toProduct(p) {
+    const price = p.current_price || p.price || 0;
             const old = p.old_price || p.old_price_value || 0;
             const catPath = p.category_path || p.category || '';
             const parts = catPath.split(' > ');
             const hist = Array.isArray(p.history) ? p.history : [];
             const validPrices = hist.filter(h => h && h.price > 0).map(h => h.normalized_price || h.price);
-
-            return {
+    return {
                 id: String(p.id), name: p.name, store: p.store || 'othoba',
                 category: p.category || 'Uncategorized',
                 category_parent: parts.length > 1 ? parts[0] : '',
@@ -189,19 +161,48 @@ async function loadAllFromJson() {
                 is_out_of_stock: p.is_out_of_stock !== undefined ? p.is_out_of_stock : price <= 0,
                 history: hist,
                 hist_count: hist.length,
-                minPrice: p.min_price != null ? p.min_price : (validPrices.length ? Math.min(...validPrices) : price),
-                maxPrice: p.max_price != null ? p.max_price : (validPrices.length ? Math.max(...validPrices) : price),
-                avgPrice: p.avg_price != null ? p.avg_price : (validPrices.length ? Math.round(validPrices.reduce((a,b)=>a+b,0)/validPrices.length) : price),
+                minPrice: p.min_price > 0 ? p.min_price : (validPrices.length ? Math.min(...validPrices) : price),
+                maxPrice: p.max_price > 0 ? p.max_price : (validPrices.length ? Math.max(...validPrices) : price),
+                avgPrice: p.avg_price > 0 ? p.avg_price : (validPrices.length ? Math.round(validPrices.reduce((a,b)=>a+b,0)/validPrices.length) : price),
                 oldest_date: hist.length ? hist[0].date : null,
                 newest_date: hist.length ? hist[hist.length - 1].date : null,
                 _historyLoaded: true
             };
-        });
-        return true;
+}
+
+const fetchPart = u => fetch(u).then(r => r.ok ? r.json() : []).catch(() => []);
+
+/** One part at a time: the raw JSON is 200 MB in total, and parsing six parts at once can crash the tab. */
+async function loadLater(parts) {
+    await new Promise(r => setTimeout(r, 400));
+    const out = [];
+    for (const u of parts) for (const p of await fetchPart(u)) out.push(toProduct(p));
+    return out;
+}
+
+/** Paints after the first data part (about 4 MB of 19 MB); the other parts follow through onMore. */
+async function loadAllFromJson(onMore) {
+    try {
+        const mResp = await fetch('othoba_manifest.json').catch(() => null);
+        const parts = mResp && mResp.ok ? (await mResp.json()).parts : ['othoba_products.json'];
+        allProducts = (await fetchPart(parts[0])).map(toProduct);
+        if (!allProducts.length && window.othoba_data) allProducts = window.othoba_data.map(toProduct);
+        if (parts.length > 1) loadLater(parts.slice(1)).then(onMore).catch(e => console.error('later parts failed:', e));
+        return allProducts.length > 0;
     } catch (e) {
         console.error('loadAllFromJson failed:', e);
         return false;
     }
+}
+
+/** Fold late products in without moving what the visitor is already reading. */
+function addProducts(more) {
+    const known = new Set(allProducts.map(p => p.store + '_' + p.category));
+    allProducts = allProducts.concat(more);
+    processData();
+    more.forEach(p => { const c = p.store + '_' + p.category; if (!known.has(c)) activeCategories.add(c); });
+    renderSidebar(); updateStoreStats(); updateStatsBar();
+    if (window.scrollY < 300) renderProducts();
 }
 
 function showLoading(show, message = 'Loading...', percent = 0) {
@@ -468,9 +469,12 @@ function saveGroups() { localStorage.setItem('god_custom_groups', JSON.stringify
 
 function updateStatsBar() {
     const filtered = allProducts.filter(p => activeShopFilters.has(p.store));
-    document.getElementById('total-items').innerText = filtered.length;
-    document.getElementById('good-buys-count').innerText = filtered.filter(isRealLow).length;
+    document.getElementById('total-items').innerText = filtered.length.toLocaleString();
+    document.getElementById('in-stock-count').innerText = filtered.filter(p => p.in_stock && priced(p)).length.toLocaleString();
+    document.getElementById('good-buys-count').innerText = filtered.filter(isRealLow).length.toLocaleString();
 }
+
+const byName = new Intl.Collator();   // localeCompare builds one per call: seconds over 244,000 names
 
 function renderProducts() {
     const grid = document.getElementById('sh-grid');
@@ -481,9 +485,10 @@ function renderProducts() {
         if (activeCategories.size > 0 && !activeCategories.has(p.store + '_' + p.category)) return false;
         if (showFavoritesOnly && !p.isFavorite) return false;
         if (showNewOnly && !p.isNew) return false;
-        if (p.current_price > maxPriceFilter) return false;
+        if (maxPriceFilter < 10000 && p.current_price > maxPriceFilter) return false; // the slider's end means any price
         if (searchQuery && !p.name.toLowerCase().includes(searchQuery) && !p.category.toLowerCase().includes(searchQuery) && !(p.category_parent||'').toLowerCase().includes(searchQuery)) return false;
         if (!activeUnitFilters.has(p.unit_type)) return false;
+        if (!priced(p) && ['great', 'good', 'wait', 'low', 'pricechange'].includes(activeIntelFilter)) return false;
         if (activeIntelFilter === 'great') return p.normalized_price < (p.avgPrice * 0.80);
         if (activeIntelFilter === 'good') return p.normalized_price < (p.avgPrice * 0.95);
         if (activeIntelFilter === 'wait') return p.normalized_price > (p.avgPrice * 1.05);
@@ -494,7 +499,8 @@ function renderProducts() {
     });
 
     currentFilteredProducts.sort((a, b) => {
-        if (sortOption === 'name_asc') return a.name.localeCompare(b.name);
+        if (priced(a) !== priced(b)) return priced(a) ? -1 : 1; // out of stock goes last
+        if (sortOption === 'name_asc') return byName.compare(a.name, b.name);
         if (sortOption === 'unit_price_asc') return a.normalized_price - b.normalized_price;
         if (sortOption === 'unit_price_desc') return b.normalized_price - a.normalized_price;
         if (sortOption === 'discount_desc') {
@@ -520,7 +526,7 @@ function createProductCard(p) {
     card.style.setProperty('--store-color', storeColor);
 
     const isLow = isRealLow(p);
-    const discountPct = (p.old_price && p.old_price > p.current_price) 
+    const discountPct = (priced(p) && p.old_price && p.old_price > p.current_price) 
         ? Math.round(((p.old_price - p.current_price) / p.old_price) * 100)
         : 0;
 
@@ -553,15 +559,15 @@ function createProductCard(p) {
         ${lowPill}
         ${alertPill}
         <div class="p-img-box">
-            <img src="${p.image}" class="product-image" loading="lazy" onerror="this.src='https://placehold.co/200x200/000/fff?text=NO_SIGNAL'">
-            <div class="price-tag">${Math.round(p.current_price)}</div>
+            <img src="${p.image}" class="product-image" loading="lazy" alt="" onerror="this.onerror=null;this.src='${NO_PHOTO}'">
+            ${priced(p) ? `<div class="price-tag">${Math.round(p.current_price)}</div>` : ''}
         </div>
         <div class="p-detail-sh">
             <div class="product-name" title="${p.name}">${p.name}</div>
             ${sparkline}
             <div class="product-meta">
                 <div class="meta-row">
-                    <span class="price-main" style="color:var(--steam-blue)">${fmt(p.normalized_price)} <span class="unit-label">/${p.unit_type}</span></span>
+                    <span class="price-main" style="color:var(--steam-blue)">${priced(p) ? `${fmt(p.normalized_price)} <span class="unit-label">/${p.unit_type}</span>` : '<span class="oos-label">Out of stock</span>'}</span>
                     <span class="cat-tag" style="font-size:0.6rem; background:#1b2838; color:#8ba2b9; padding:1px 5px; border-radius:3px;">${p.category}</span>
                 </div>
                 <div class="meta-row">
@@ -697,13 +703,13 @@ async function openDetailedChart(product) {
     document.getElementById('chart-store-tag').innerText = 'OTHOBABAZAR';
     document.getElementById('chart-cat-path').innerText = product.category_path || product.category || 'Catalog';
 
-    document.getElementById('chart-actual').innerText = fmt(product.current_price) + ' Tk';
+    document.getElementById('chart-actual').innerText = priced(product) ? fmt(product.current_price) + ' Tk' : 'Out of stock';
     document.getElementById('chart-unit').innerText = '/' + product.unit_type;
 
     const origPrice = product.old_price ? fmt(product.old_price) + ' Tk' : '--';
     document.getElementById('chart-orig').innerText = origPrice;
 
-    const discountPct = (product.old_price && product.old_price > product.current_price)
+    const discountPct = (priced(product) && product.old_price && product.old_price > product.current_price)
         ? Math.round(((product.old_price - product.current_price) / product.old_price) * 100)
         : 0;
     document.getElementById('chart-discount-pct').innerText = discountPct > 0 ? `${discountPct}% Discount` : 'Regular Price';
@@ -784,7 +790,7 @@ function renderDetailChartTimeline(product, range) {
             datasets: [
                 {
                     label: 'Unit Price (BDT)',
-                    data: history.map(h => h.normalized_price),
+                    data: history.map(h => h.normalized_price > 0 ? h.normalized_price : null),
                     borderColor: '#66c0f4',
                     borderWidth: 3,
                     backgroundColor: gradient,
@@ -880,7 +886,7 @@ function openAlertsModal() {
         const p = allProducts.find(x => x.id === id);
         if (!p) return '';
         const target = targetPriceAlerts[id];
-        const isMet = p.current_price <= target;
+        const isMet = priced(p) && p.current_price <= target;
         const statusBadge = isMet 
             ? `<span style="background:var(--steam-green); color:#000; font-weight:900; font-size:0.65rem; padding:2px 8px; border-radius:4px;"><i class="fas fa-check-circle"></i> TARGET MET! (${p.current_price} Tk)</span>`
             : `<span style="background:#1b2838; color:#8ba2b9; font-size:0.65rem; padding:2px 8px; border-radius:4px;">Current: ${p.current_price} Tk | Target: ${target} Tk</span>`;
@@ -914,7 +920,7 @@ function openAnalyticsModal() {
     const grid = document.getElementById('analytics-content-grid');
 
     const totalCount = allProducts.length;
-    const discounted = allProducts.filter(p => p.old_price && p.old_price > p.current_price);
+    const discounted = allProducts.filter(p => priced(p) && p.old_price && p.old_price > p.current_price);
     const avgDisc = discounted.length > 0
         ? Math.round(discounted.reduce((a, b) => a + (((b.old_price - b.current_price)/b.old_price)*100), 0) / discounted.length)
         : 0;
@@ -973,7 +979,7 @@ function updateStoreStats() {
     const sidebarStats = document.getElementById('store-stats-sidebar');
     if (!sidebarStats) return;
     
-    let html = '<div style="font-size: 0.65rem; color: var(--steam-blue); margin-bottom: 12px; font-weight: 800; letter-spacing:1px; border-bottom:1px solid #222; padding-bottom:5px;">STEAMDB TELEMETRY ENGINE</div>';
+    let html = '<div style="font-size: 0.65rem; color: var(--steam-blue); margin-bottom: 12px; font-weight: 800; letter-spacing:1px; border-bottom:1px solid #222; padding-bottom:5px;">DATA STATUS</div>';
     html += `
         <div class="legend-item" style="display:flex; flex-direction:column; margin-bottom:10px;">
             <div style="display:flex; justify-content:space-between; font-weight:800; font-size:0.75rem;">
@@ -1033,7 +1039,7 @@ async function openCompareModal() {
             labels: cmpLabels,
             datasets: products.map((p, idx) => ({
                 label: p.name,
-                data: allDates.map(d => { const h = p.history.find(hx => hx.date === d); return h ? h.normalized_price : null; }),
+                data: allDates.map(d => { const h = p.history.find(hx => hx.date === d); return h && h.normalized_price > 0 ? h.normalized_price : null; }),
                 borderColor: ['#66c0f4', '#a4d007', '#ffc107', '#ff4081', '#007aff'][idx % 5],
                 borderWidth: 3, tension: 0.3, fill: false, pointRadius: 3, pointHoverRadius: 6
             }))
