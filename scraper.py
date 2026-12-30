@@ -12,6 +12,8 @@ import re
 from datetime import datetime, timezone, timedelta
 from collections import defaultdict
 
+import light_export
+
 DHAKA_TZ = timezone(timedelta(hours=6))
 DIR_PATH = os.path.dirname(os.path.abspath(__file__))
 FRONTEND_DIR = os.path.join(DIR_PATH, "frontend")
@@ -221,6 +223,7 @@ def export_frontend_chunks(seen_today=()):
     }
     with open(os.path.join(FRONTEND_DIR, "othoba_manifest.json"), "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
+    light_export.export(all_merged, os.path.join(FRONTEND_DIR, "light"), today_dhaka)
 
     return len(all_merged)
 

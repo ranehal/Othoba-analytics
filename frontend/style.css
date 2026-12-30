@@ -1206,3 +1206,13 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
     .spinner { animation-duration: 2.4s; }
     .p-view-sh:not(:has(> *))::before { animation: none; }
 }
+
+/* Cards outside the screen cost nothing until they come near */
+.p-item-sh { content-visibility: auto; contain-intrinsic-size: auto 320px; }
+.card-trend { font-size: 0.7rem; font-weight: 800; margin: 2px 0 4px; }
+.card-trend span { font-weight: 500; opacity: 0.75; }
+.card-trend.dn { color: #1f8a4c; }
+.card-trend.up { color: #c0392b; }
+@media (max-width: 1024px) { .sidebar:not(.visible) { box-shadow: none; } }
+@media (max-width: 768px) { .header-right, .intelligence-bar { flex-wrap: nowrap !important; overflow-x: auto; scrollbar-width: none; } .header-right > *, .intelligence-bar > * { flex: none !important; } .radar-label { display: none; } #sort-options { width: auto; } }
+.empty-note { grid-column: 1 / -1; padding: 60px 20px; text-align: center; opacity: 0.7; }

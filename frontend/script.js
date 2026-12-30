@@ -15,8 +15,7 @@ let currentDetailProductIndex = -1;
 let currentFilteredProducts = [];
 
 let searchQuery = '';
-let activeUnitFilters = new Set(['kg', 'liter', 'piece']);
-let sortOption = 'unit_price_asc';
+let sortOption = 'discount_desc';
 let activeIntelFilter = 'all';
 let compareModeActive = false;
 let showFavoritesOnly = false;
@@ -49,6 +48,10 @@ function dhakaTodayStr() {
     const d = toDhaka();
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 }
+
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const noPhoto = p => !p.image && Boolean(window.GodKit) && GodKit.hidden(''); // light_export.py already dropped the stand-in pictures
+const thumb = p => esc(p.image || (window.GodKit ? GodKit.tile(p.name) : NO_PHOTO));
 
 function fmt(num) {
     if (num === null || num === undefined) return '0';
@@ -83,42 +86,13 @@ function isRealLow(p) {
         && p.maxPrice - p.minPrice >= 1 && p.normalized_price <= p.minPrice * 1.005;
 }
 
-function createSparklineSVG(history, storeColor) {
-    if (!history || history.length < 2) return '';
-    const values = history.map(h => h.normalized_price).filter(v => v > 0);
-    if (values.length < 2) return '';
-    const min = Math.min(...values);
-    const max = Math.max(...values);
-    const range = (max - min) || 1;
-    const width = 140;
-    const height = 22;
-
-    const points = values.map((v, i) => {
-        const x = (i / (values.length - 1)) * width;
-        const y = height - ((v - min) / range) * (height - 6) - 3;
-        return `${x.toFixed(1)},${y.toFixed(1)}`;
-    }).join(' ');
-
-    const isDown = values[values.length - 1] <= values[0];
-    const strokeColor = isDown ? '#a4d007' : '#f44336';
-
-    return `
-        <svg class="sparkline-svg" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none">
-            <polyline fill="none" stroke="${strokeColor}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" points="${points}" />
-        </svg>
-    `;
-}
-
 document.addEventListener('DOMContentLoaded', async () => {
+    let failed = false;
     try {
         document.title = "Othoba Analytics: every price, every day";
         showLoading(true, 'Loading Othoba catalog telemetry...');
 
-        const jsonOk = await loadAllFromJson(addProducts);
-        if (!jsonOk) throw new Error('Failed to load othoba_products.json');
-
-        processData();
-        allProducts.forEach(p => activeCategories.add(p.store + '_' + p.category));
+        await loadProducts();
         renderSidebar();
         renderProducts();
         setupEventListeners();
@@ -126,11 +100,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         updateStatsBar();
         updateAlertsBadge();
     } catch (err) {
-        console.error(err);
+        console.error(err); failed = true;
         const el = document.getElementById('loading-text');
-        if (el) el.textContent = 'ERROR: ' + err.message;
+        if (el) el.textContent = 'The products could not be loaded (' + err.message + '). Check your connection and reload the page.';
     } finally {
-        showLoading(false);
+        if (!failed) showLoading(false);
     }
 });
 
@@ -138,72 +112,59 @@ document.addEventListener('DOMContentLoaded', async () => {
 const priced = p => p.current_price > 0;
 const NO_PHOTO = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><rect width="200" height="200" fill="#f7f3e8"/><g fill="#161a4a" opacity=".22"><path d="M100 40l24 24-24 24-24-24zM100 112l24 24-24 24-24-24zM64 76l24 24-24 24-24-24zM136 76l24 24-24 24-24-24z"/></g></svg>');
 
-function toProduct(p) {
-    const price = p.current_price || p.price || 0;
-            const old = p.old_price || p.old_price_value || 0;
-            const catPath = p.category_path || p.category || '';
-            const parts = catPath.split(' > ');
-            const hist = Array.isArray(p.history) ? p.history : [];
-            const validPrices = hist.filter(h => h && h.price > 0).map(h => h.normalized_price || h.price);
-    return {
-                id: String(p.id), name: p.name, store: p.store || 'othoba',
-                category: p.category || 'Uncategorized',
-                category_parent: parts.length > 1 ? parts[0] : '',
-                category_path: catPath,
-                unit: p.unit || p.sku || '', unit_type: p.unit_type || 'piece',
-                current_price: price, normalized_price: p.normalized_price || price,
-                old_price: old, discount_text: p.discount_text || '',
-                rating: p.rating || null, sold: p.sold || 0,
-                image: p.image || '', url: p.url || '',
-                first_seen: p.first_seen || (hist.length ? hist[0].date : '2026-04-17'),
-                last_seen: p.last_seen || (hist.length ? hist[hist.length - 1].date : '2026-08-22'),
-                in_stock: p.in_stock !== undefined ? p.in_stock : price > 0,
-                is_out_of_stock: p.is_out_of_stock !== undefined ? p.is_out_of_stock : price <= 0,
-                history: hist,
-                hist_count: hist.length,
-                minPrice: p.min_price > 0 ? p.min_price : (validPrices.length ? Math.min(...validPrices) : price),
-                maxPrice: p.max_price > 0 ? p.max_price : (validPrices.length ? Math.max(...validPrices) : price),
-                avgPrice: p.avg_price > 0 ? p.avg_price : (validPrices.length ? Math.round(validPrices.reduce((a,b)=>a+b,0)/validPrices.length) : price),
-                oldest_date: hist.length ? hist[0].date : null,
-                newest_date: hist.length ? hist[hist.length - 1].date : null,
-                _historyLoaded: true
-            };
-}
+/* light/ holds one column per field (light_export.py writes it), already in the default order: with photo, in stock, cheapest first. */
+const PHOTOS = 'https://s3-ap-southeast-1.amazonaws.com/images.othoba.com/'; // the same pictures as images.othoba.com, which refuses other websites
+let META = null, dayText = [];
+const light = async f => { const r = await fetch('light/' + f); if (!r.ok) throw new Error(f + ': ' + r.status); return r.json(); };
+const dayOf = n => n < 0 ? '' : dayText[n] || (dayText[n] = new Date(Date.parse(META.base) + n * 864e5).toISOString().slice(0, 10));
+const rest = () => new Promise(r => setTimeout(r));
 
-const fetchPart = u => fetch(u).then(r => r.ok ? r.json() : []).catch(() => []);
-
-/** One part at a time: the raw JSON is 200 MB in total, and parsing six parts at once can crash the tab. */
-async function loadLater(parts) {
-    await new Promise(r => setTimeout(r, 400));
-    const out = [];
-    for (const u of parts) for (const p of await fetchPart(u)) out.push(toProduct(p));
-    return out;
-}
-
-/** Paints after the first data part (about 4 MB of 19 MB); the other parts follow through onMore. */
-async function loadAllFromJson(onMore) {
-    try {
-        const mResp = await fetch('othoba_manifest.json').catch(() => null);
-        const parts = mResp && mResp.ok ? (await mResp.json()).parts : ['othoba_products.json'];
-        allProducts = (await fetchPart(parts[0])).map(toProduct);
-        if (!allProducts.length && window.othoba_data) allProducts = window.othoba_data.map(toProduct);
-        if (parts.length > 1) loadLater(parts.slice(1)).then(onMore).catch(e => console.error('later parts failed:', e));
-        return allProducts.length > 0;
-    } catch (e) {
-        console.error('loadAllFromJson failed:', e);
-        return false;
+/** Turns one file into products, in slices, so the page keeps answering while it works. */
+async function addFile(d) {
+    const newFrom = Date.parse(todayStr) - newDaysThreshold * 864e5, starred = new Set(favorites), recent = Math.round((Date.parse(todayStr) - Date.parse(META.base)) / 864e5) - 14;
+    let t = performance.now();
+    for (let i = 0; i < d.id.length; i++) {
+        if (i % 500 === 0 && performance.now() - t > 12) { await rest(); t = performance.now(); }
+        const id = 'ot_' + d.id[i], [category, parent] = META.categories[d.c[i]], price = d.p[i], first = dayOf(d.f[i]);
+        const p = {
+            id, name: d.n[i], store: 'othoba', category, category_parent: parent, category_path: parent ? parent + ' > ' + category : category,
+            unit_type: 'piece', current_price: price, normalized_price: price, old_price: d.o[i],
+            discount_text: d.o[i] > price && price > 0 ? Math.round((1 - price / d.o[i]) * 100) + '% OFF' : '', rating: d.r[i] || null, sold: d.s[i],
+            image: d.i[i] && !d.i[i].startsWith('http') ? PHOTOS + d.i[i] : d.i[i], url: 'https://othoba.com/search?q=' + encodeURIComponent(d.n[i]),
+            first_seen: first, last_seen: dayOf(d.l[i]), in_stock: price > 0, is_out_of_stock: price <= 0,
+            hist_count: d.k[i], minPrice: d.lo[i], maxPrice: d.hi[i], avgPrice: d.av[i], prevPrice: d.pv[i], changed: dayOf(d.ch[i]),
+            isFavorite: starred.has(id), isNew: Date.parse(first) >= newFrom,
+            listed: price > 0 && d.l[i] >= recent
+        };
+        allProducts.push(customOverrides[id] ? Object.assign(p, customOverrides[id]) : p);
     }
 }
 
-/** Fold late products in without moving what the visitor is already reading. */
-function addProducts(more) {
-    const known = new Set(allProducts.map(p => p.store + '_' + p.category));
-    allProducts = allProducts.concat(more);
-    processData();
-    more.forEach(p => { const c = p.store + '_' + p.category; if (!known.has(c)) activeCategories.add(c); });
-    renderSidebar(); updateStoreStats(); updateStatsBar();
-    if (window.scrollY < 300) renderProducts();
+/** Paints after the first small file; the others follow one by one. */
+async function loadProducts() {
+    META = await light('meta.json');
+    todayStr = META.generated;
+    await addFile(await light(META.files[0]));
+    (async () => {
+        for (const f of META.files.slice(1)) {
+            await addFile(await light(f));
+            updateStatsBar(); updateStoreStats();
+            if (searchQuery || activeCategories.size || activeIntelFilter !== 'all' || sortOption !== 'discount_desc') renderProducts(true); // the default view already has its first items
+        }
+        renderSidebar(); renderProducts(true);
+        window.othobaReady = true; // god-kit.js starts here
+    })().catch(e => { console.error('later files failed:', e); document.getElementById('total-items').title = 'Some products could not be loaded. Reload the page to try again.'; });
 }
+
+const historyFiles = {};
+/** [[day, price], ...] of one product; -1 is out of stock. Products whose price never changed are not in the files. */
+window.othobaHistory = async id => {
+    const p = allProducts.find(x => x.id === id), n = id.slice(3), shard = /^\d+$/.test(n) ? Number(n) % META.hist_files : 0;
+    const file = await (historyFiles[shard] = historyFiles[shard] || light(`hist_${shard}.json`).catch(e => { delete historyFiles[shard]; throw e; }));
+    const h = file[n];
+    if (!h) return p && p.current_price > 0 ? [[p.first_seen, p.current_price]] : [];
+    return Array.from({ length: h.length / 2 }, (_, i) => [dayOf(h[2 * i]), h[2 * i + 1]]);
+};
 
 function showLoading(show, message = 'Loading...', percent = 0) {
     const loader = document.getElementById('loading-spinner');
@@ -222,36 +183,16 @@ function showLoading(show, message = 'Loading...', percent = 0) {
     }
 }
 
-function processData() {
-    let latestDataDate = null;
-    allProducts.forEach(p => {
-        if (p.newest_date && (!latestDataDate || p.newest_date > latestDataDate)) latestDataDate = p.newest_date;
-    });
-    todayStr = latestDataDate || dhakaTodayStr();
-
-    allProducts.forEach(p => {
-        if (customOverrides[p.id]) {
-            Object.assign(p, customOverrides[p.id]);
-        }
-        ensureProductHistory(p);
-        p.isFavorite = favorites.includes(p.id);
-        p.priceChangePercent = 0;
-
-        const firstSeenStr = p.first_seen || p.oldest_date;
-        p.isNew = true;
-        if (firstSeenStr) {
-            const firstSeen = toDhaka(new Date(firstSeenStr + 'T12:00:00'));
-            const today = new Date(todayStr + 'T12:00:00');
-            const ageMs = today - firstSeen;
-            if (ageMs > (newDaysThreshold * 86400000)) p.isNew = false;
-        }
-    });
-}
-
+const label = c => /^[a-z0-9-]+$/.test(c) ? c.replace(/-/g, ' ').replace(/^./, x => x.toUpperCase()) : c; // pots-planters-urns
 function renderSidebar() {
     const list = document.getElementById('category-list');
     if (!list) return;
     list.innerHTML = '';
+    const count = new Map(), fresh = new Map(), shown = allProducts.filter(p => !noPhoto(p)); // counted once, not once per category
+    for (const p of shown) {
+        count.set(p.category, (count.get(p.category) || 0) + 1);
+        if (p.isNew) fresh.set(p.category, (fresh.get(p.category) || 0) + 1);
+    }
 
     const groupHeader = document.createElement('div');
     groupHeader.className = 'group-header';
@@ -273,10 +214,11 @@ function renderSidebar() {
     list.appendChild(groupList);
 
     Object.keys(STORE_CONFIG).forEach(sid => {
-        const shopProducts = allProducts.filter(p => p.store === sid);
+        const shopProducts = shown;
         const hasHierarchy = shopProducts.some(p => p.category_parent);
         const group = document.createElement('div'); group.className = 'shop-group';
 
+        const isOn = id => !activeCategories.size || activeCategories.has(id); // nothing picked means everything
         const allCatIds = [];
         const parentChildMap = {};
 
@@ -294,8 +236,8 @@ function renderSidebar() {
             cats.forEach(cat => allCatIds.push(sid + '_' + cat));
         }
 
-        const allChecked = allCatIds.every(id => activeCategories.has(id));
-        const someChecked = allCatIds.some(id => activeCategories.has(id));
+        const allChecked = allCatIds.every(isOn);
+        const someChecked = allCatIds.some(isOn);
 
         const header = document.createElement('div');
         header.className = 'shop-header active';
@@ -305,7 +247,7 @@ function renderSidebar() {
                 <span style="color:${STORE_CONFIG[sid].color}">${STORE_CONFIG[sid].name}</span>
             </div>
             <div style="display:flex; align-items:center; gap:12px;">
-                <span style="opacity:0.4; font-size:0.7rem;">${shopProducts.length}</span>
+                <span style="opacity:0.4; font-size:0.7rem;">${shopProducts.length.toLocaleString()}</span>
                 <i class="fas fa-chevron-down toggle-icon" style="font-size:0.7rem; padding: 10px;"></i>
             </div>
         `;
@@ -316,10 +258,8 @@ function renderSidebar() {
         catList.className = 'shop-categories active';
 
         const toggleAll = (checked) => {
-            allCatIds.forEach(id => {
-                if (checked) activeCategories.add(id);
-                else activeCategories.delete(id);
-            });
+            activeCategories.clear(); // the shop's own box always goes back to everything
+            checked = true;
             shopCb.checked = checked;
             shopCb.indeterminate = false;
             catList.querySelectorAll('.shop-parent-item').forEach(pg => {
@@ -348,12 +288,11 @@ function renderSidebar() {
         if (hasHierarchy) {
             const parentNames = Object.keys(parentChildMap).sort();
             parentNames.forEach(parent => {
-                const parentProducts = shopProducts.filter(p => (p.category_parent || 'Other') === parent);
-                const parentCount = parentProducts.length;
                 const subCats = [...parentChildMap[parent]].sort();
+                const parentCount = subCats.reduce((n, c) => n + (count.get(c) || 0), 0);
                 const subCatIds = subCats.map(c => sid + '_' + c);
-                const parentAllChecked = subCatIds.every(id => activeCategories.has(id));
-                const parentSomeChecked = subCatIds.some(id => activeCategories.has(id));
+                const parentAllChecked = subCatIds.every(isOn);
+                const parentSomeChecked = subCatIds.some(isOn);
 
                 const parentGroup = document.createElement('li');
                 parentGroup.className = 'shop-parent-item';
@@ -364,7 +303,7 @@ function renderSidebar() {
                 parentRow.innerHTML = `
                     <input type="checkbox" class="parent-checkbox" ${parentAllChecked ? 'checked' : ''}>
                     <span class="parent-toggle">${isExpanded ? '&#9660;' : '&#9654;'}</span>
-                    <span class="parent-name">${parent}</span>
+                    <span class="parent-name">${esc(parent)}</span>
                     <span class="parent-count">${parentCount}</span>
                 `;
                 const parentCb = parentRow.querySelector('.parent-checkbox');
@@ -374,6 +313,7 @@ function renderSidebar() {
                 childList.className = 'shop-child-categories' + (isExpanded ? ' active' : '');
 
                 const toggleChildren = (checked) => {
+                    if (!activeCategories.size) { subCatIds.forEach(id => activeCategories.add(id)); activeParentCategories.add(sid + '_p_' + parent); renderSidebar(); renderProducts(); return; }
                     subCatIds.forEach(id => {
                         if (checked) activeCategories.add(id);
                         else activeCategories.delete(id);
@@ -393,6 +333,7 @@ function renderSidebar() {
                     if (e.target === parentCb) return;
                     if (e.target.closest('.parent-toggle')) {
                         childList.classList.toggle('active');
+                        activeParentCategories[childList.classList.contains('active') ? 'add' : 'delete'](sid + '_p_' + parent);
                         parentRow.querySelector('.parent-toggle').innerHTML = childList.classList.contains('active') ? '&#9660;' : '&#9654;';
                         return;
                     }
@@ -402,25 +343,24 @@ function renderSidebar() {
                 parentCb.onclick = (e) => { e.stopPropagation(); toggleChildren(parentCb.checked); };
 
                 subCats.forEach(cat => {
-                    const catProducts = shopProducts.filter(p => p.category === cat);
-                    const count = catProducts.length;
-                    const newCount = catProducts.filter(p => p.isNew).length;
+                    const newCount = fresh.get(cat) || 0;
                     const li = document.createElement('li');
                     const catId = sid + '_' + cat;
-                    const isChecked = activeCategories.has(catId);
+                    const isChecked = isOn(catId);
                     li.className = 'shop-cat-item' + (isChecked ? ' active' : '');
                     li.innerHTML = `
                         <div class="cat-row-content">
                             <input type="checkbox" class="cat-checkbox" ${isChecked ? 'checked' : ''}>
-                            <span class="cat-name">${cat}</span>
+                            <span class="cat-name">${esc(label(cat))}</span>
                         </div>
                         <div>
                             ${newCount > 0 ? '<span class="new-tag-tiny">+' + newCount + '</span>' : ''}
-                            <span class="cat-count">${count}</span>
+                            <span class="cat-count">${count.get(cat) || 0}</span>
                         </div>
                     `;
                     const catCb = li.querySelector('.cat-checkbox');
                     const toggleCat = (checked) => {
+                        if (!activeCategories.size) { activeCategories.add(catId); renderSidebar(); renderProducts(); return; } // the first pick shows only that category
                         if (checked) activeCategories.add(catId);
                         else activeCategories.delete(catId);
                         li.classList.toggle('active', checked);
@@ -462,45 +402,49 @@ function filterByGroup(name) {
     const grid = document.getElementById('sh-grid'); grid.innerHTML = '';
     document.getElementById('current-view-title').innerText = 'Group: ' + name;
     currentFilteredProducts = allProducts.filter(p => ids.includes(p.id));
-    currentFilteredProducts.forEach(p => grid.appendChild(createProductCard(p)));
+    drawn = 0; drawMore();
 }
 
 function saveGroups() { localStorage.setItem('god_custom_groups', JSON.stringify(customGroups)); }
 
 function updateStatsBar() {
-    const filtered = allProducts.filter(p => activeShopFilters.has(p.store));
-    document.getElementById('total-items').innerText = filtered.length.toLocaleString();
+    const filtered = allProducts;
+    document.getElementById('total-items').innerText = (META ? META.total : filtered.length).toLocaleString();
     document.getElementById('in-stock-count').innerText = filtered.filter(p => p.in_stock && priced(p)).length.toLocaleString();
     document.getElementById('good-buys-count').innerText = filtered.filter(isRealLow).length.toLocaleString();
 }
 
-const byName = new Intl.Collator();   // localeCompare builds one per call: seconds over 244,000 names
+const drop = p => p.prevPrice > p.current_price ? 1 - p.current_price / p.prevPrice : 0;
+const PAGE = 60;
+let drawn = 0;
 
-function renderProducts() {
+/** more: later files arrived. Keep the cards when the first page stays the same. */
+function renderProducts(more) {
     const grid = document.getElementById('sh-grid');
     if (!grid) return;
-    grid.innerHTML = '';
-    
+    if (sortOption === 'name_asc' || searchQuery) for (const p of allProducts) p.hay = p.hay || `${p.name} ${p.category} ${p.category_parent}`.toLowerCase();
+    const before = currentFilteredProducts.slice(0, PAGE), words = searchQuery.split(/\s+/).filter(Boolean);
+
     currentFilteredProducts = allProducts.filter(p => {
+        if (noPhoto(p)) return false;
         if (activeCategories.size > 0 && !activeCategories.has(p.store + '_' + p.category)) return false;
         if (showFavoritesOnly && !p.isFavorite) return false;
         if (showNewOnly && !p.isNew) return false;
         if (maxPriceFilter < 10000 && p.current_price > maxPriceFilter) return false; // the slider's end means any price
-        if (searchQuery && !p.name.toLowerCase().includes(searchQuery) && !p.category.toLowerCase().includes(searchQuery) && !(p.category_parent||'').toLowerCase().includes(searchQuery)) return false;
-        if (!activeUnitFilters.has(p.unit_type)) return false;
+        if (words.length) { if (!words.every(w => p.hay.includes(w))) return false; }
         if (!priced(p) && ['great', 'good', 'wait', 'low', 'pricechange'].includes(activeIntelFilter)) return false;
         if (activeIntelFilter === 'great') return p.normalized_price < (p.avgPrice * 0.80);
         if (activeIntelFilter === 'good') return p.normalized_price < (p.avgPrice * 0.95);
         if (activeIntelFilter === 'wait') return p.normalized_price > (p.avgPrice * 1.05);
         if (activeIntelFilter === 'low') return isRealLow(p);
         if (activeIntelFilter === 'new') return p.isNew;
-        if (activeIntelFilter === 'pricechange') return p._pcDiff !== undefined && Math.abs(p._pcDiff) >= 1;
+        if (activeIntelFilter === 'pricechange') return p.prevPrice > 0 && Date.parse(p.changed) >= Date.parse(todayStr) - priceChangeDays * 864e5;
         return true;
     });
 
     currentFilteredProducts.sort((a, b) => {
-        if (priced(a) !== priced(b)) return priced(a) ? -1 : 1; // out of stock goes last
-        if (sortOption === 'name_asc') return byName.compare(a.name, b.name);
+        if (a.listed !== b.listed) return a.listed ? -1 : 1; // out of stock or not seen lately goes last
+        if (sortOption === 'name_asc') return a.hay < b.hay ? -1 : 1; // plain text order: a language-aware sort takes seconds on a phone
         if (sortOption === 'unit_price_asc') return a.normalized_price - b.normalized_price;
         if (sortOption === 'unit_price_desc') return b.normalized_price - a.normalized_price;
         if (sortOption === 'discount_desc') {
@@ -508,19 +452,33 @@ function renderProducts() {
             const dB = (b.old_price && b.old_price > b.current_price) ? ((b.old_price - b.current_price)/b.old_price) : 0;
             return dB - dA;
         }
-        if (sortOption === 'drop_desc') return (b.maxPrice - b.current_price) - (a.maxPrice - a.current_price);
+        if (sortOption === 'drop_desc') return drop(b) - drop(a);
         if (sortOption === 'sold_desc') return (b.sold || 0) - (a.sold || 0);
         return 0;
     });
 
-    const frag = document.createDocumentFragment();
-    currentFilteredProducts.slice(0, 250).forEach(p => frag.appendChild(createProductCard(p)));
-    grid.appendChild(frag);
+    if (more === true && drawn && before.length && before.every((p, i) => p === currentFilteredProducts[i])) return;
+    grid.innerHTML = currentFilteredProducts.length ? '' : '<p class="empty-note">Nothing matches. Try a shorter search or another category.</p>';
+    drawn = 0;
+    drawMore();
 }
 
+/** Adds the next cards; called again whenever the end of the grid comes near. */
+function drawMore() {
+    if (drawn >= currentFilteredProducts.length) return;
+    const frag = document.createDocumentFragment();
+    currentFilteredProducts.slice(drawn, drawn + PAGE).forEach(p => frag.appendChild(createProductCard(p)));
+    drawn += PAGE;
+    document.getElementById('sh-grid').appendChild(frag);
+}
+
+document.addEventListener('godkit:pictures', () => { if (META) { renderSidebar(); renderProducts(); } });
+
 function createProductCard(p) {
-    ensureProductHistory(p);
     const card = document.createElement('div');
+    card.tabIndex = 0;
+    card.setAttribute('role', 'button');
+    card.onkeydown = e => { if (e.key === 'Enter' && e.target === card) card.click(); };
     const storeColor = STORE_CONFIG[p.store]?.color || '#ff9f0a';
     card.className = 'p-item-sh ' + (selectedForComparison.includes(p.id) ? 'selected' : '');
     card.style.setProperty('--store-color', storeColor);
@@ -548,7 +506,8 @@ function createProductCard(p) {
         </div>
     ` : '';
 
-    const sparkline = createSparklineSVG(p.history, storeColor);
+    const chg = p.prevPrice > 0 && priced(p) ? (p.current_price / p.prevPrice - 1) * 100 : 0;
+    const trend = Math.abs(chg) >= 1 ? `<div class="card-trend ${chg < 0 ? 'dn' : 'up'}">${chg < 0 ? '▼' : '▲'} ${Math.abs(chg).toFixed(0)}% <span>from ${fmt(p.prevPrice)} Tk</span></div>` : '';
 
     card.innerHTML = `
         <div class="store-badge" style="background:${storeColor}">${p.store}</div>
@@ -559,19 +518,19 @@ function createProductCard(p) {
         ${lowPill}
         ${alertPill}
         <div class="p-img-box">
-            <img src="${p.image}" class="product-image" loading="lazy" alt="" onerror="this.onerror=null;this.src='${NO_PHOTO}'">
+            <img src="${thumb(p)}" class="product-image" loading="lazy" decoding="async" alt="">
             ${priced(p) ? `<div class="price-tag">${Math.round(p.current_price)}</div>` : ''}
         </div>
         <div class="p-detail-sh">
-            <div class="product-name" title="${p.name}">${p.name}</div>
-            ${sparkline}
+            <div class="product-name" title="${esc(p.name)}">${esc(p.name)}</div>
+            ${trend}
             <div class="product-meta">
                 <div class="meta-row">
-                    <span class="price-main" style="color:var(--steam-blue)">${priced(p) ? `${fmt(p.normalized_price)} <span class="unit-label">/${p.unit_type}</span>` : '<span class="oos-label">Out of stock</span>'}</span>
-                    <span class="cat-tag" style="font-size:0.6rem; background:#1b2838; color:#8ba2b9; padding:1px 5px; border-radius:3px;">${p.category}</span>
+                    <span class="price-main" style="color:var(--steam-blue)">${priced(p) ? `${fmt(p.normalized_price)} <span class="unit-label">Tk</span>` : '<span class="oos-label">Out of stock</span>'}</span>
+                    <span class="cat-tag" style="font-size:0.6rem; background:#1b2838; color:#8ba2b9; padding:1px 5px; border-radius:3px;">${esc(label(p.category))}</span>
                 </div>
                 <div class="meta-row">
-                    <span class="pack-info">Pack: ${p.unit || 'N/A'}</span>
+                    <span class="pack-info">${p.listed || !priced(p) ? (p.sold ? p.sold.toLocaleString() + ' sold' : '') : 'Last seen ' + new Date(p.last_seen).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</span>
                     ${p.old_price ? `<span style="font-size:0.65rem; color:#8ba2b9; text-decoration:line-through;">${Math.round(p.old_price)} Tk</span>` : ''}
                 </div>
             </div>
@@ -607,10 +566,30 @@ function toggleFavorite(e, id) {
         if (p) p.isFavorite = true;
     }
     localStorage.setItem('god_favorites', JSON.stringify(favorites));
-    renderProducts();
+    if (showFavoritesOnly) renderProducts();
+    else if (e.currentTarget && e.currentTarget.classList) e.currentTarget.classList.toggle('active', favorites.includes(id));
 }
 
+let typing;
 function setupEventListeners() {
+    const pick = f => document.querySelector(`.intel-btn[data-filter="${f}"]`).click();
+    document.getElementById('stat-total-btn').onclick = () => pick('all');
+    document.getElementById('stat-good-buys-btn').onclick = () => pick('low');
+    document.getElementById('select-all-cat').onclick = () => { activeCategories.clear(); renderSidebar(); renderProducts(); };
+    document.getElementById('bookmark-cat-btn').onclick = e => { showFavoritesOnly = !showFavoritesOnly; e.currentTarget.classList.toggle('active', showFavoritesOnly); renderProducts(); };
+    document.getElementById('category-filter').oninput = e => {
+        const q = e.target.value.trim().toLowerCase();
+        document.querySelectorAll('.shop-parent-item').forEach(g => {
+            const whole = g.querySelector('.parent-name').textContent.toLowerCase().includes(q);
+            let any = false;
+            g.querySelectorAll('.shop-cat-item').forEach(li => { const hit = whole || li.textContent.toLowerCase().includes(q); li.style.display = hit ? '' : 'none'; any = any || hit; });
+            g.style.display = whole || any ? '' : 'none';
+            if (q) g.querySelector('.shop-child-categories').classList.toggle('active', any && !whole);
+        });
+    };
+    const end = document.createElement('div');
+    document.getElementById('sh-grid').after(end);
+    new IntersectionObserver(s => { if (s[0].isIntersecting) drawMore(); }, { rootMargin: '1200px' }).observe(end);
     const sidebar = document.querySelector('.sidebar');
     const overlay = document.getElementById('sidebar-overlay');
     const searchInput = document.getElementById('product-search');
@@ -621,7 +600,8 @@ function setupEventListeners() {
     searchInput.oninput = (e) => {
         searchQuery = e.target.value.toLowerCase();
         document.getElementById('clear-search').classList.toggle('visible', searchQuery.length > 0);
-        updateSuggestions(searchQuery); renderProducts();
+        clearTimeout(typing);
+        typing = setTimeout(() => { updateSuggestions(searchQuery); renderProducts(); }, 180); // after a pause, not on every key
     };
 
     document.getElementById('clear-search').onclick = () => {
@@ -644,8 +624,9 @@ function setupEventListeners() {
     if (slider) {
         slider.oninput = (e) => {
             maxPriceFilter = parseFloat(e.target.value);
-            document.getElementById('price-range-val').innerText = maxPriceFilter + ' Tk';
-            renderProducts();
+            document.getElementById('price-range-val').innerText = maxPriceFilter < 10000 ? maxPriceFilter.toLocaleString() + ' Tk' : 'Any';
+            clearTimeout(typing);
+            typing = setTimeout(renderProducts, 120);
         };
     }
 
@@ -692,6 +673,8 @@ function setupEventListeners() {
 }
 
 async function openDetailedChart(product) {
+    if (window.GodKit) return GodKit.open(product.id, currentFilteredProducts.map(p => p.id));
+    product.history = (await window.othobaHistory(product.id)).map(([date, price]) => ({ date, price, normalized_price: price }));
     currentDetailProductIndex = currentFilteredProducts.findIndex(p => p.id === product.id);
     const modal = document.getElementById('chart-modal');
     modal.classList.remove('hidden');
@@ -894,9 +877,9 @@ function openAlertsModal() {
         return `
             <div style="display:flex; align-items:center; justify-content:space-between; padding:12px; background:#141f2c; border:1px solid #233547; border-radius:8px;">
                 <div style="display:flex; align-items:center; gap:12px;">
-                    <img src="${p.image}" style="width:36px; height:36px; object-fit:contain; background:#fff; border-radius:4px;">
+                    <img src="${thumb(p)}" style="width:36px; height:36px; object-fit:contain; background:#fff; border-radius:4px;">
                     <div>
-                        <div style="font-size:0.82rem; font-weight:700; color:#fff; max-width:320px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${p.name}</div>
+                        <div style="font-size:0.82rem; font-weight:700; color:#fff; max-width:320px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(p.name)}</div>
                         <div style="margin-top:4px;">${statusBadge}</div>
                     </div>
                 </div>
@@ -984,7 +967,7 @@ function updateStoreStats() {
         <div class="legend-item" style="display:flex; flex-direction:column; margin-bottom:10px;">
             <div style="display:flex; justify-content:space-between; font-weight:800; font-size:0.75rem;">
                 <span style="color:#ff9f0a">OTHOBA</span>
-                <span style="color:#eee;">${allProducts.length} units</span>
+                <span style="color:#eee;">${META.total.toLocaleString()} units</span>
             </div>
             <div style="font-size:0.6rem; opacity:0.6; color:#888;">Live Ingestion | API v2</div>
         </div>`;
@@ -994,13 +977,13 @@ function updateStoreStats() {
 function updateSuggestions(query) {
     const box = document.getElementById('search-suggestions');
     if (!query || query.length < 2) { box.style.display = 'none'; return; }
-    const matches = allProducts.filter(p => p.name.toLowerCase().includes(query)).slice(0, 15);
+    const matches = allProducts.reduce((a, p) => { if (a.length < 12 && p.image && p.name.toLowerCase().includes(query)) a.push(p); return a; }, []);
     if (matches.length === 0) { box.style.display = 'none'; return; }
     box.innerHTML = matches.map(p => `
-        <div class="suggestion-item" tabindex="-1" onclick="selectSuggestion('${p.name.replace(/'/g, "\\'")}')">
+        <div class="suggestion-item" tabindex="-1" data-name="${esc(p.name)}" onclick="selectSuggestion(this.dataset.name)">
             <div style="display:flex; align-items:center; gap:10px;">
-                <img src="${p.image}" style="width:24px; height:24px; object-fit:contain; background:#fff; border-radius:3px;">
-                <span style="font-size:0.75rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:280px;">${p.name}</span>
+                <img src="${thumb(p)}" style="width:24px; height:24px; object-fit:contain; background:#fff; border-radius:3px;">
+                <span style="font-size:0.75rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:280px;">${esc(p.name)}</span>
             </div>
             <span style="color:var(--steam-blue); font-size:0.55rem; font-weight:900;">OTHOBA</span>
         </div>
@@ -1024,14 +1007,16 @@ async function openCompareModal() {
     document.getElementById('matrix-to-cart-btn').onclick = () => {
         selectedForComparison.forEach(id => { if (!favorites.includes(id)) favorites.push(id); });
         localStorage.setItem('god_favorites', JSON.stringify(favorites));
-        processData(); alert("Items added to Cart!"); renderProducts();
+        allProducts.forEach(p => { p.isFavorite = favorites.includes(p.id); });
+        alert('Items added to Cart!'); renderProducts();
     };
 
-    products.forEach(p => ensureProductHistory(p));
+    await Promise.all(products.map(async p => { p.history = await window.othobaHistory(p.id); }));
+    const priceOn = (p, d) => { let v = null; for (const [day, price] of p.history) { if (day > d) break; v = price > 0 ? price : null; } return v; }; // the files hold only the days the price changed
 
     const ctx = document.getElementById('compare-chart').getContext('2d');
     if (compareChart) compareChart.destroy();
-    const allDates = [...new Set(products.flatMap(p => p.history.map(h => h.date)))].sort();
+    const allDates = [...new Set(products.flatMap(p => p.history.map(h => h[0])).concat(todayStr))].sort();
     const cmpLabels = formatChartDates(allDates);
     compareChart = new Chart(ctx, {
         type: 'line',
@@ -1039,9 +1024,9 @@ async function openCompareModal() {
             labels: cmpLabels,
             datasets: products.map((p, idx) => ({
                 label: p.name,
-                data: allDates.map(d => { const h = p.history.find(hx => hx.date === d); return h && h.normalized_price > 0 ? h.normalized_price : null; }),
+                data: allDates.map(d => priceOn(p, d)),
                 borderColor: ['#66c0f4', '#a4d007', '#ffc107', '#ff4081', '#007aff'][idx % 5],
-                borderWidth: 3, tension: 0.3, fill: false, pointRadius: 3, pointHoverRadius: 6
+                borderWidth: 3, stepped: true, fill: false, pointRadius: 3, pointHoverRadius: 6
             }))
         },
         options: {
@@ -1063,8 +1048,8 @@ function openCartModal() {
         total += item.current_price;
         return `
         <div style="display:flex; align-items:center; gap:8px; padding:5px 0; border-bottom:1px solid #111;">
-            <img src="${item.image}" style="width:30px; height:30px; object-fit:contain; background:#fff; border-radius:4px;">
-            <div style="flex:1; font-size:0.75rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${item.name}</div>
+            <img src="${thumb(item)}" style="width:30px; height:30px; object-fit:contain; background:#fff; border-radius:4px;">
+            <div style="flex:1; font-size:0.75rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(item.name)}</div>
             <div style="font-weight:800; font-size:0.8rem; color:var(--steam-blue);">${Math.round(item.current_price)} Tk</div>
         </div>`;
     }).join('');

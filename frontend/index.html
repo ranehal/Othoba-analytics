@@ -5,15 +5,16 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Othoba Analytics: every price, every day</title>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js" defer></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns" defer></script>
+    <link rel="preload" href="light/meta.json" as="fetch" crossorigin>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600;700&family=Outfit:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="style.css?v=20261215">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
 <link data-skin rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Mukta:wght@400;500;600;700&display=swap">
-<link data-skin rel="stylesheet" href="skin.css?v=202612280857">
+<link data-skin rel="stylesheet" href="skin.css?v=202612280902">
 </head>
 <body class="pitch-black">
     <script>window.GOD_ASSET_VERSION = '20260814';</script>
@@ -61,18 +62,10 @@
                 </div>
                 
                 <div class="header-right">
-                    <div class="multi-filter-group">
-                        <span class="filter-label">UNIT:</span>
-                        <label class="check-pill"><input type="checkbox" value="kg" checked> KG</label>
-                        <label class="check-pill"><input type="checkbox" value="liter" checked> LTR</label>
-                        <label class="check-pill"><input type="checkbox" value="piece" checked> PCS</label>
-                        <label class="check-pill" style="margin-left:8px; border-left:1px solid #333; padding-left:8px;"><input type="checkbox" id="new-only-checkbox"> New</label>
-                    </div>
-
                     <select id="sort-options" class="search-input">
+                        <option value="discount_desc">Best Discount %</option>
                         <option value="unit_price_asc">Price: Low to High</option>
                         <option value="unit_price_desc">Price: High to Low</option>
-                        <option value="discount_desc">Best Discount %</option>
                         <option value="drop_desc">Biggest Price Drop</option>
                         <option value="sold_desc">Most Sold</option>
                         <option value="name_asc">Name: A-Z</option>
@@ -91,16 +84,16 @@
                 <span class="radar-label"><i class="fas fa-satellite-dish"></i> DEALS RADAR:</span>
                 <button class="intel-btn active" data-filter="all">All Items</button>
                 <button class="intel-btn" data-filter="low" title="Current price is the lowest recorded history"><i class="fas fa-fire"></i> All-Time Low</button>
-                <button class="intel-btn" data-filter="great" title="Price dropped > 20% from avg"><i class="fas fa-tags"></i> Big Discounts (>20%)</button>
-                <button class="intel-btn" data-filter="good" title="Price dropped > 5% from avg">Good Buy</button>
-                <button class="intel-btn" data-filter="wait" title="Price is above average">Price Risen</button>
+                <button class="intel-btn" data-filter="great" title="At least 20% below its own average price"><i class="fas fa-tags"></i> 20%+ below average</button>
+                <button class="intel-btn" data-filter="good" title="At least 5% below its own average price">Good Buy</button>
+                <button class="intel-btn" data-filter="wait" title="Price is above average">Above average</button>
                 <button class="intel-btn" data-filter="new" title="Items first seen recently">New Arrivals</button>
-                <button class="intel-btn" data-filter="pricechange" title="Show price change from custom days ago">Price Delta</button>
+                <button class="intel-btn" data-filter="pricechange" title="The price changed in the last 7 days">Changed this week</button>
 
                 <div class="price-range-container" style="display:flex; align-items:center; gap:8px; margin-left:auto; background:#111822; padding:4px 12px; border-radius:20px; border:1px solid #233348;">
                     <span style="font-size:0.68rem; color:#8ba2b9; font-weight:700;">PRICE MAX:</span>
                     <input type="range" id="price-range-slider" min="50" max="10000" step="50" value="10000" style="width:90px; accent-color:var(--steam-blue);">
-                    <span id="price-range-val" style="font-size:0.7rem; font-weight:900; color:var(--steam-blue); font-family:'JetBrains Mono', monospace;">10000 Tk</span>
+                    <span id="price-range-val" style="font-size:0.7rem; font-weight:900; color:var(--steam-blue); font-family:'JetBrains Mono', monospace;">Any</span>
                 </div>
             </div>
 
@@ -115,7 +108,7 @@
                     <span class="stat-value" id="in-stock-count">0</span>
                 </div>
                 <div class="stat-item clickable" id="stat-good-buys-btn">
-                    <span class="stat-label">All-Time Lows & Best Values</span>
+                    <span class="stat-label">All-time lows</span>
                     <span class="stat-value highlight" id="good-buys-count">0</span>
                 </div>
             </div>
@@ -301,9 +294,8 @@
         </div>
     </div>
 
-    <script src="othoba_manifest.js?v=20260814"></script>
-    <script src="script.js?v=202612282"></script>
-<script src="god-kit.js?v=202612251958" data-store="othoba" defer></script>
+    <script src="script.js?v=202612301"></script>
+<script src="god-kit.js?v=202612301351" data-store="othoba" defer></script>
 </body>
 </html>
 
